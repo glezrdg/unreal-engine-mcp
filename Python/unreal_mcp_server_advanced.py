@@ -446,6 +446,44 @@ mcp = FastMCP(
     lifespan=server_lifespan
 )
 
+# Editor Python Scripting — bridge to UE's in-editor Python runtime
+@mcp.tool()
+def execute_editor_python(code: str) -> Dict[str, Any]:
+    """Execute arbitrary Python code inside the running Unreal Editor.
+
+    Runs the code through UE's PythonScriptPlugin (IPythonScriptPlugin::ExecPythonCommandEx).
+    Gives access to the full `unreal` Python module — every editor API Epic exposes:
+    create assets, import FBX, create Widget/Animation Blueprints, set component
+    properties, edit Input Mappings, spawn actors, iterate the scene, etc.
+
+    The code runs on the Unreal Game Thread, synchronously. Output and errors are
+    captured from the Python log and returned in `log_output`.
+
+    Example:
+        >>> execute_editor_python("import unreal; unreal.log('hello from mcp')")
+
+    Args:
+        code: Python source to run. Can be multiple statements; top-level `import`
+              and variable assignments are fine (ExecuteFile mode).
+
+    Returns:
+        dict with keys:
+          - success (bool)
+          - command_result (str, usually empty on success)
+          - log_output (list of {type, message}) — stdout/warnings/errors captured
+          - error (str, only on failure)
+    """
+    unreal = get_unreal_connection()
+    if not unreal:
+        return {"success": False, "error": "Failed to connect to Unreal Engine"}
+    try:
+        response = unreal.send_command("execute_editor_python", {"code": code})
+        return response or {"success": False, "error": "No response from Unreal"}
+    except Exception as e:
+        logger.error(f"execute_editor_python error: {e}")
+        return {"success": False, "error": str(e)}
+
+
 # Essential Actor Management Tools
 @mcp.tool()
 def get_actors_in_level(random_string: str = "") -> Dict[str, Any]:

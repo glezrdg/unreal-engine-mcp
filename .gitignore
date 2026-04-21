@@ -1,6 +1,9 @@
 # Unreal MCP
 unreal_mcp_advanced.log
 
+# UE 5.7 upgraded project (local, not shared)
+FlopperamUnrealMCP 5.7/
+
 # Python-generated files
 __pycache__/
 __pycache__.meta

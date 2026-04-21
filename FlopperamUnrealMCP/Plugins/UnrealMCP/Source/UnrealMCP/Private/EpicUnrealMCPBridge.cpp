@@ -22,6 +22,9 @@
 #include "Engine/Selection.h"
 #include "Kismet/GameplayStatics.h"
 #include "Async/Async.h"
+#if WITH_EDITOR
+#include "IPythonScriptPlugin.h"
+#endif
 // Add Blueprint related includes
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -217,6 +220,60 @@ FString UEpicUnrealMCPBridge::ExecuteCommand(const FString& CommandType, const T
                 ResultJson = MakeShareable(new FJsonObject);
                 ResultJson->SetStringField(TEXT("message"), TEXT("pong"));
             }
+#if WITH_EDITOR
+            // Execute arbitrary Python code in the Unreal Editor via PythonScriptPlugin
+            else if (CommandType == TEXT("execute_editor_python"))
+            {
+                ResultJson = MakeShareable(new FJsonObject);
+                if (!Params.IsValid() || !Params->HasField(TEXT("code")))
+                {
+                    ResultJson->SetBoolField(TEXT("success"), false);
+                    ResultJson->SetStringField(TEXT("error"), TEXT("Missing 'code' parameter"));
+                }
+                else
+                {
+                    FString PyCode = Params->GetStringField(TEXT("code"));
+                    IPythonScriptPlugin* PyPlugin = IPythonScriptPlugin::Get();
+                    if (PyPlugin == nullptr)
+                    {
+                        ResultJson->SetBoolField(TEXT("success"), false);
+                        ResultJson->SetStringField(TEXT("error"), TEXT("PythonScriptPlugin module not loaded"));
+                    }
+                    else if (!PyPlugin->IsPythonAvailable())
+                    {
+                        ResultJson->SetBoolField(TEXT("success"), false);
+                        ResultJson->SetStringField(TEXT("error"), TEXT("Python runtime not available in this build"));
+                    }
+                    else
+                    {
+                        FPythonCommandEx PyCmd;
+                        PyCmd.Command = PyCode;
+                        PyCmd.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+                        const bool bOk = PyPlugin->ExecPythonCommandEx(PyCmd);
+                        ResultJson->SetBoolField(TEXT("success"), bOk);
+                        ResultJson->SetStringField(TEXT("command_result"), PyCmd.CommandResult);
+
+                        TArray<TSharedPtr<FJsonValue>> LogArray;
+                        for (const FPythonLogOutputEntry& Entry : PyCmd.LogOutput)
+                        {
+                            TSharedPtr<FJsonObject> LineObj = MakeShareable(new FJsonObject);
+                            LineObj->SetStringField(TEXT("type"),
+                                Entry.Type == EPythonLogOutputType::Error ? TEXT("error") :
+                                (Entry.Type == EPythonLogOutputType::Warning ? TEXT("warning") : TEXT("info")));
+                            LineObj->SetStringField(TEXT("message"), Entry.Output);
+                            LogArray.Add(MakeShareable(new FJsonValueObject(LineObj)));
+                        }
+                        ResultJson->SetArrayField(TEXT("log_output"), LogArray);
+
+                        if (!bOk)
+                        {
+                            FString ErrMsg = PyCmd.CommandResult.IsEmpty() ? TEXT("Python execution reported failure") : PyCmd.CommandResult;
+                            ResultJson->SetStringField(TEXT("error"), ErrMsg);
+                        }
+                    }
+                }
+            }
+#endif
             // Editor Commands (including actor manipulation)
             else if (CommandType == TEXT("get_actors_in_level") || 
                      CommandType == TEXT("find_actors_by_name") ||
