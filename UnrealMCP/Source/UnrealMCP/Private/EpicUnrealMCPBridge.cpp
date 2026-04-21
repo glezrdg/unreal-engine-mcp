@@ -25,6 +25,7 @@
 #if WITH_EDITOR
 #include "IPythonScriptPlugin.h"
 #endif
+#include "Commands/BlueprintGraph/AutoCombat.h"
 // Add Blueprint related includes
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -274,6 +275,11 @@ FString UEpicUnrealMCPBridge::ExecuteCommand(const FString& CommandType, const T
                 }
             }
 #endif
+            // Auto-combat graph wiring
+            else if (CommandType == TEXT("setup_auto_combat"))
+            {
+                ResultJson = FAutoCombat::SetupDistanceDamage(Params);
+            }
             // Editor Commands (including actor manipulation)
             else if (CommandType == TEXT("get_actors_in_level") || 
                      CommandType == TEXT("find_actors_by_name") ||

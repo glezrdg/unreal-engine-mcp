@@ -32,16 +32,56 @@ unreal.log(f'Level: {world.get_name()} ({len(actors)} actors)')
 """)
 ```
 
+## `setup_auto_combat(blueprint_name, target_class_name, target_hp_variable, damage_per_second=50, range_uu=250, defeat_message="...")`
+
+Wires a full distance-based damage Tick loop into a Blueprint's event graph in a single call.
+Given an attacker BP and a target class + HP variable, builds:
+
+```
+Event Tick ──> GetActorOfClass(TargetClass) ──> Cast to TargetClass
+            ──> GetDistanceTo(self, target) ──> Branch (distance < range)
+            ──> true: targetHP -= DamagePerSec * DeltaSeconds
+            ──> Branch (targetHP <= 0)
+            ──> true: Destroy target + PrintString(defeat_message)
+```
+
+Call it twice for a two-way fight: once on BP_A (targets class B), once on BP_B (targets class A).
+The wire-up is idempotent — re-running the tool purges previously-generated combat nodes (including
+any stale ReceiveTick events) before reconstructing, so it's safe to re-run after tuning damage/range.
+
+### Example
+
+```python
+setup_auto_combat(
+    blueprint_name="BP_Knight",
+    target_class_name="BP_DemonBoss_C",
+    target_hp_variable="BossHP",
+    damage_per_second=100,
+    range_uu=250,
+    defeat_message="VICTORY! The demon falls.",
+)
+setup_auto_combat(
+    blueprint_name="BP_DemonBoss",
+    target_class_name="BP_Knight_C",
+    target_hp_variable="PlayerHP",
+    damage_per_second=40,
+    range_uu=250,
+    defeat_message="DEFEAT — the knight has fallen.",
+)
+```
+
 ## Files changed vs upstream
 
 | File | Change |
 |---|---|
 | `UnrealMCP/UnrealMCP.uplugin` | Declare `PythonScriptPlugin` dep |
 | `UnrealMCP/Source/UnrealMCP/UnrealMCP.Build.cs` | Add `PythonScriptPlugin` to private deps (editor block) |
-| `UnrealMCP/Source/UnrealMCP/Private/EpicUnrealMCPBridge.cpp` | `#include "IPythonScriptPlugin.h"` + dispatcher case for `execute_editor_python` |
+| `UnrealMCP/Source/UnrealMCP/Private/EpicUnrealMCPBridge.cpp` | Include `IPythonScriptPlugin.h` + `AutoCombat.h`; dispatcher cases for `execute_editor_python` and `setup_auto_combat` |
+| `UnrealMCP/Source/UnrealMCP/Private/Commands/BlueprintGraph/AutoCombat.cpp` | **New.** Builds the combat Tick graph in one pass (nodes + pin connections + compile). |
+| `UnrealMCP/Source/UnrealMCP/Public/Commands/BlueprintGraph/AutoCombat.h` | **New.** Header for `FAutoCombat::SetupDistanceDamage`. |
 | `FlopperamUnrealMCP/FlopperamUnrealMCP.uproject` | Enable PythonScriptPlugin |
-| `FlopperamUnrealMCP/Plugins/UnrealMCP/*` | Mirror of the three plugin-source changes above |
-| `Python/unreal_mcp_server_advanced.py` | New `@mcp.tool() execute_editor_python` |
+| `FlopperamUnrealMCP/Plugins/UnrealMCP/*` | Mirror of the four plugin-source changes above |
+| `Python/unreal_mcp_server_advanced.py` | New `@mcp.tool() execute_editor_python` and `@mcp.tool() setup_auto_combat` |
 
 ## Requirements
 

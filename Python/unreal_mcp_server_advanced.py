@@ -446,6 +446,58 @@ mcp = FastMCP(
     lifespan=server_lifespan
 )
 
+# High-level combat wiring — builds Tick-based distance damage graph in one call
+@mcp.tool()
+def setup_auto_combat(
+    blueprint_name: str,
+    target_class_name: str,
+    target_hp_variable: str,
+    damage_per_second: float = 50.0,
+    range_uu: float = 250.0,
+    defeat_message: str = "Target defeated!",
+) -> Dict[str, Any]:
+    """Wire a distance-based damage Tick loop into a Blueprint's event graph.
+
+    Adds (or reuses) a ReceiveTick event and builds a graph that:
+      - finds the first actor of `target_class_name` in the level,
+      - casts to that class,
+      - if the caller's distance to it is less than `range_uu`,
+      - subtracts `damage_per_second * DeltaSeconds` from its `target_hp_variable`,
+      - if HP <= 0, destroys the target and PrintStrings `defeat_message`.
+
+    Call this twice for a two-way fight: once on Blueprint A targeting class B,
+    once on Blueprint B targeting class A.
+
+    Args:
+        blueprint_name: BP that runs the Tick (e.g. "BP_Knight").
+        target_class_name: Target BP class name (e.g. "BP_DemonBoss_C" or "BP_DemonBoss").
+        target_hp_variable: Float variable on the target (e.g. "BossHP").
+        damage_per_second: DPS while in range. Default 50.
+        range_uu: Unreal units (100uu = 1m). Default 250.
+        defeat_message: PrintString text shown on kill.
+
+    Returns:
+        {success, blueprint, target_class, range, damage_per_second} or {success: False, error}.
+    """
+    unreal = get_unreal_connection()
+    if not unreal:
+        return {"success": False, "error": "Failed to connect to Unreal Engine"}
+    try:
+        params = {
+            "blueprint_name": blueprint_name,
+            "target_class_name": target_class_name,
+            "target_hp_variable": target_hp_variable,
+            "damage_per_second": float(damage_per_second),
+            "range_uu": float(range_uu),
+            "defeat_message": defeat_message,
+        }
+        response = unreal.send_command("setup_auto_combat", params)
+        return response or {"success": False, "error": "No response from Unreal"}
+    except Exception as e:
+        logger.error(f"setup_auto_combat error: {e}")
+        return {"success": False, "error": str(e)}
+
+
 # Editor Python Scripting — bridge to UE's in-editor Python runtime
 @mcp.tool()
 def execute_editor_python(code: str) -> Dict[str, Any]:
